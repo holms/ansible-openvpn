@@ -19,7 +19,15 @@
         path: /dev/net/tun
         mode: "0666"
 
-    - name: Install VPN client test utilities
-      ansible.builtin.package:
-        name: "{{ 'iputils-ping' if ansible_facts['os_family'] == 'Debian' else 'iputils' }}"
+    - name: Install VPN client test utilities on the Debian family
+      ansible.builtin.apt:
+        name: iputils-ping
         state: present
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install VPN client test utilities on the RedHat family
+      ansible.builtin.package:
+        name: iputils
+        state: present
+      when: ansible_facts['os_family'] == 'RedHat'
