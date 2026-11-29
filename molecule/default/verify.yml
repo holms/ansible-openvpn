@@ -105,6 +105,53 @@
           - openvpn_nft_live.stdout is search('openvpn-forward-out')
         fail_msg: "Kernel nftables ruleset is wrong:\n{{ openvpn_nft_live.stdout }}\n{{ openvpn_nft_live.stderr }}"
 
+    - name: Create isolated OpenVPN client test profile
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        sed 's/^dev tun$/dev tun1/' /etc/openvpn/clients/client.ovpn > /tmp/molecule-openvpn-client.ovpn
+        printf '\nroute-nopull\n' >> /tmp/molecule-openvpn-client.ovpn
+      changed_when: true
+
+    - name: Start test OpenVPN client
+      ansible.builtin.command: >-
+        /usr/sbin/openvpn --config /tmp/molecule-openvpn-client.ovpn
+        --daemon molecule-openvpn-client
+        --log /tmp/molecule-openvpn-client.log
+        --writepid /tmp/molecule-openvpn-client.pid
+      changed_when: true
+
+    - name: Wait for test client initialization
+      ansible.builtin.command: grep -q "Initialization Sequence Completed" /tmp/molecule-openvpn-client.log
+      register: openvpn_client_initialized
+      changed_when: false
+      retries: 30
+      delay: 1
+      until: openvpn_client_initialized.rc == 0
+
+    - name: Verify VPN gateway responds through the tunnel
+      ansible.builtin.command: ping -c 2 -W 2 10.8.0.1
+      register: openvpn_gateway_ping
+      changed_when: false
+
+    - name: Read test client log
+      ansible.builtin.slurp:
+        src: /tmp/molecule-openvpn-client.log
+      register: openvpn_client_log
+
+    - name: Verify negotiated client encryption
+      ansible.builtin.assert:
+        that:
+          - openvpn_client_log.content | b64decode is search('AES-256-GCM')
+        fail_msg: "OpenVPN client did not negotiate AES-256-GCM:\n{{ openvpn_client_log.content | b64decode }}"
+
+    - name: Stop test OpenVPN client
+      ansible.builtin.shell: |
+        if [ -s /tmp/molecule-openvpn-client.pid ]; then
+          kill "$(cat /tmp/molecule-openvpn-client.pid)" 2>/dev/null || true
+        fi
+      changed_when: true
+
     - name: Check certificate validity
       ansible.builtin.command: openssl x509 -in /etc/openvpn/server/server.crt -noout -enddate
       register: openvpn_cert_enddate
