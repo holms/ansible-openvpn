@@ -96,7 +96,9 @@
   loop: "{{ openvpn_clients }}"
 
 - name: Check whether revoked clients are still valid
-  ansible.builtin.shell: "grep -E '^V.*/CN={{ item }}$' /etc/openvpn/easy-rsa/pki/index.txt"
+  ansible.builtin.command: >-
+    awk -v cn={{ item }} '/^V/ { n = split($0, a, "/CN="); if (a[n] == cn) found = 1 }
+    END { exit !found }' /etc/openvpn/easy-rsa/pki/index.txt
   register: openvpn_revocation_needed
   changed_when: false
   failed_when: false

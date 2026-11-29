@@ -36,8 +36,11 @@ platform matrix below already satisfies that requirement.
 After the run, the default profile is available on the controller at:
 
 ```text
-openvpn-clients/client.ovpn
+openvpn-clients/<inventory-hostname>/client.ovpn
 ```
+
+Profiles are stored per target host, so running the role against several
+servers never overwrites one server's profiles with another's.
 
 Import that file into OpenVPN Connect or another OpenVPN 2.5+ client. Open or
 forward UDP port `1194` in the cloud security group, router, or external
@@ -74,6 +77,7 @@ currently out of scope.
 | `openvpn_subnet` | `10.8.0.0/24` | IPv4 VPN subnet, `/8` through `/30`. |
 | `openvpn_dns_servers` | `[1.1.1.1, 1.0.0.1]` | DNS servers pushed to clients. |
 | `openvpn_full_tunnel` | `true` | Push `redirect-gateway` so client Internet traffic uses the VPN. |
+| `openvpn_block_ipv6` | `true` | In full-tunnel mode, blackhole client IPv6 inside the tunnel so dual-stack clients cannot leak IPv6 around the IPv4-only VPN. |
 | `openvpn_push_routes` | `[]` | Extra pushed routes such as `192.168.1.0 255.255.255.0`. |
 | `openvpn_client_to_client` | `false` | Allow VPN clients to reach each other. |
 | `openvpn_enable_nat` | `true` | Enable IPv4 forwarding and nftables masquerade. |
@@ -101,10 +105,10 @@ vars:
     - phone
 ```
 
-Each profile is generated as `openvpn-clients/<name>.ovpn` on the controller
-and `/etc/openvpn/clients/<name>.ovpn` on the server. Use a distinct client
-certificate for every simultaneous device; reusing one certificate causes
-sessions to displace each other.
+Each profile is generated as `openvpn-clients/<inventory-hostname>/<name>.ovpn`
+on the controller and `/etc/openvpn/clients/<name>.ovpn` on the server. Use a
+distinct client certificate for every simultaneous device; reusing one
+certificate causes sessions to displace each other.
 
 Revoke access explicitly:
 
@@ -119,6 +123,8 @@ vars:
 Removing a name from `openvpn_clients` alone does not revoke it. Revocation
 blocks new certificate authentication; it does not force-drop an already
 connected session. Restarting the OpenVPN service drops active sessions.
+The revoked client's `.ovpn` profile and `tls-crypt-v2` key are deleted from
+the server, and the fetched copy is deleted from the controller.
 
 ## Example playbook
 
@@ -148,12 +154,42 @@ vars:
 
 ## Networking notes
 
+### IPv6
+
+In full-tunnel mode the role pushes a blackhole IPv6 configuration
+(`ifconfig-ipv6` plus `redirect-gateway ipv6` with server-side `block-ipv6`)
+so dual-stack clients cannot leak IPv6 traffic around the IPv4-only tunnel.
+Clients receive ICMPv6 "no route to host" for IPv6 destinations. Set
+`openvpn_block_ipv6: false` to disable this. Native IPv6 VPN transport is out
+of scope.
+
+### Firewalls
+
 The role installs an independent `ip openvpn` nftables table containing NAT
 and forwarding rules and persists it through `openvpn-nftables.service`. It
 does not replace or flush other firewall tables. If you manage a host firewall
 yourself, allow the OpenVPN port and forwarding to/from the VPN subnet. When
 firewalld is active, the role adds the OpenVPN port, places `tun0` in the
 trusted zone and enables masquerade.
+
+If you manage the host firewall with the sibling
+[holms.nftables](https://galaxy.ansible.com/holms/nftables) role, note that
+its input policy is `drop` and a drop in any netfilter hook wins over accepts
+in this role's table. Allow the VPN port there:
+
+```yaml
+nftables_rules:
+  - { name: openvpn, port: 1194, protocol: udp }
+```
+
+### SELinux
+
+On the Enterprise Linux family with SELinux enabled, port 1194 udp/tcp works
+out of the box because the reference policy already labels it
+`openvpn_port_t`. A custom `openvpn_port` is automatically registered with
+`semanage` when it is unlabeled. If the port is already labeled for another
+service (for example 443/tcp as `http_port_t`), the role leaves the label
+untouched and warns, because stealing it would break that service.
 
 IP forwarding is enabled in `/etc/sysctl.d/60-openvpn.conf`. NAT covers the
 IPv4 VPN subnet only.

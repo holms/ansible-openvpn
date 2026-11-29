@@ -1,0 +1,40 @@
+---
+# Register a non-default OpenVPN port with SELinux so the openvpn_t domain
+# may bind it. Port 1194 udp/tcp is already labeled openvpn_port_t in the
+# reference policy, so this only runs for custom ports. The Molecule
+# containers do not run SELinux; this path is for real EL/Fedora hosts.
+- name: Install SELinux port management tools
+  ansible.builtin.package:
+    name: policycoreutils-python-utils
+    state: present
+
+- name: Check SELinux label for OpenVPN port
+  ansible.builtin.shell: |
+    set -o pipefail
+    semanage port -l |
+      awk -v p="{{ openvpn_proto }}" -v port="{{ openvpn_port }}" '
+        $2 == p {
+          n = split($3, a, ",")
+          for (i = 1; i <= n; i++) {
+            if (a[i] == port) { print $1; exit }
+          }
+        }'
+  register: openvpn_selinux_port_type
+  changed_when: false
+
+- name: Label OpenVPN port for SELinux
+  ansible.builtin.command: >-
+    semanage port -a -t openvpn_port_t -p {{ openvpn_proto }} {{ openvpn_port }}
+  changed_when: true
+  when: openvpn_selinux_port_type.stdout == ''
+
+- name: Warn when the port is already labeled for another service
+  ansible.builtin.debug:
+    msg: >-
+      Port {{ openvpn_port }}/{{ openvpn_proto }} is already labeled
+      {{ openvpn_selinux_port_type.stdout }} in SELinux policy and was left
+      unchanged. OpenVPN may fail to bind it on enforcing hosts; choose a
+      different port or adjust SELinux policy manually.
+  when:
+    - openvpn_selinux_port_type.stdout != ''
+    - openvpn_selinux_port_type.stdout != 'openvpn_port_t'

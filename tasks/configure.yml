@@ -15,7 +15,6 @@
     owner: root
     group: root
     mode: "0644"
-  register: openvpn_client_common
 
 - name: Generate client profiles
   ansible.builtin.shell: |
@@ -53,7 +52,7 @@
 
 - name: Create local profile directory
   ansible.builtin.file:
-    path: "{{ openvpn_profile_dir }}"
+    path: "{{ openvpn_profile_dir }}/{{ inventory_hostname }}"
     state: directory
     mode: "0700"
   delegate_to: localhost
@@ -63,16 +62,37 @@
 - name: Fetch client profiles to controller
   ansible.builtin.fetch:
     src: "/etc/openvpn/clients/{{ item }}.ovpn"
-    dest: "{{ openvpn_profile_dir }}/{{ item }}.ovpn"
+    dest: "{{ openvpn_profile_dir }}/{{ inventory_hostname }}/{{ item }}.ovpn"
     flat: true
   when: openvpn_fetch_profiles | bool
   loop: "{{ openvpn_clients }}"
 
 - name: Protect fetched client profiles
   ansible.builtin.file:
-    path: "{{ openvpn_profile_dir }}/{{ item }}.ovpn"
+    path: "{{ openvpn_profile_dir }}/{{ inventory_hostname }}/{{ item }}.ovpn"
     mode: "0600"
   delegate_to: localhost
   become: false
   when: openvpn_fetch_profiles | bool
   loop: "{{ openvpn_clients }}"
+
+- name: Remove revoked client profiles from the server
+  ansible.builtin.file:
+    path: "/etc/openvpn/clients/{{ item }}.ovpn"
+    state: absent
+  loop: "{{ openvpn_revoked_clients }}"
+
+- name: Remove revoked client tls-crypt-v2 keys from the server
+  ansible.builtin.file:
+    path: "/etc/openvpn/server/tls-crypt-v2-clients/{{ item }}.key"
+    state: absent
+  loop: "{{ openvpn_revoked_clients }}"
+
+- name: Remove revoked client profiles from the controller
+  ansible.builtin.file:
+    path: "{{ openvpn_profile_dir }}/{{ inventory_hostname }}/{{ item }}.ovpn"
+    state: absent
+  delegate_to: localhost
+  become: false
+  when: openvpn_fetch_profiles | bool
+  loop: "{{ openvpn_revoked_clients }}"

@@ -1,5 +1,6 @@
 ---
 openvpn_server_address: 127.0.0.1
+openvpn_proto: "{{ lookup('ansible.builtin.env', 'OPENVPN_PROTO') | default('udp', true) }}"
 openvpn_key_size: 2048
 openvpn_clients:
   - client

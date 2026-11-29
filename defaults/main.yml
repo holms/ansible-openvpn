@@ -10,6 +10,10 @@ openvpn_dns_servers:
   - 1.1.1.1
   - 1.0.0.1
 openvpn_full_tunnel: true
+# In full-tunnel mode, route client IPv6 into the tunnel and blackhole it
+# server-side so dual-stack clients cannot leak IPv6 around the IPv4-only
+# VPN. Set false if the server should ignore IPv6 entirely.
+openvpn_block_ipv6: true
 openvpn_push_routes: []
 openvpn_client_to_client: false
 

@@ -78,6 +78,8 @@
           - not openvpn_server_conf.content | b64decode is search('BF-CBC')
           - not openvpn_server_conf.content | b64decode is search('comp-lzo')
           - not openvpn_server_conf.content | b64decode is search('compress')
+          - openvpn_server_conf.content | b64decode is search('block-ipv6')
+          - openvpn_server_conf.content | b64decode is search('redirect-gateway ipv6')
         fail_msg: "Generated server configuration is wrong:\n{{ openvpn_server_conf.content | b64decode }}"
 
     - name: Check IPv4 forwarding
@@ -184,6 +186,20 @@
   hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
   gather_facts: true
   tasks:
+    - name: Save alice profile before revocation
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        sed 's/^dev tun$/dev tun1/' /etc/openvpn/clients/alice.ovpn > /tmp/molecule-alice-client.ovpn
+        printf '\nroute-nopull\nconnect-retry 2\nconnect-timeout 5\n' >> /tmp/molecule-alice-client.ovpn
+        /usr/sbin/openvpn --version > /tmp/molecule-openvpn-version
+        if grep -Eq '^OpenVPN 2\.[6-9]' /tmp/molecule-openvpn-version; then
+          printf 'disable-dco\n' >> /tmp/molecule-alice-client.ovpn
+        elif grep -Eq '^OpenVPN [3-9]\.' /tmp/molecule-openvpn-version; then
+          printf 'disable-dco\n' >> /tmp/molecule-alice-client.ovpn
+        fi
+      changed_when: true
+
     - name: Apply role with alice revoked
       ansible.builtin.include_role:
         name: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}"
@@ -197,3 +213,53 @@
     - name: Verify alice is revoked in the certificate index
       ansible.builtin.command: grep -E '^R.*/CN=alice$' /etc/openvpn/easy-rsa/pki/index.txt
       changed_when: false
+
+    - name: Verify revoked client files are removed
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/openvpn/clients/alice.ovpn
+        - /etc/openvpn/server/tls-crypt-v2-clients/alice.key
+      register: openvpn_revoked_files
+
+    - name: Assert revoked client files are gone
+      ansible.builtin.assert:
+        that:
+          - not item.stat.exists
+      loop: "{{ openvpn_revoked_files.results }}"
+
+    - name: Start revoked alice test client
+      ansible.builtin.command: >-
+        /usr/sbin/openvpn --config /tmp/molecule-alice-client.ovpn
+        --daemon molecule-alice-client
+        --log /tmp/molecule-alice-client.log
+        --writepid /tmp/molecule-alice-client.pid
+      changed_when: true
+
+    - name: Give the revoked client time to attempt connection
+      ansible.builtin.pause:
+        seconds: 10
+
+    - name: Check revoked client did not connect
+      ansible.builtin.command: grep -q "Initialization Sequence Completed" /tmp/molecule-alice-client.log
+      register: openvpn_alice_initialized
+      changed_when: false
+      failed_when: false
+
+    - name: Read revoked client log
+      ansible.builtin.slurp:
+        src: /tmp/molecule-alice-client.log
+      register: openvpn_alice_log
+
+    - name: Assert revoked client was rejected
+      ansible.builtin.assert:
+        that:
+          - openvpn_alice_initialized.rc != 0
+        fail_msg: "Revoked client alice reached Initialization Sequence Completed:\n{{ openvpn_alice_log.content | b64decode }}"
+
+    - name: Stop revoked alice test client
+      ansible.builtin.shell: |
+        if [ -s /tmp/molecule-alice-client.pid ]; then
+          kill "$(cat /tmp/molecule-alice-client.pid)" 2>/dev/null || true
+        fi
+      changed_when: true

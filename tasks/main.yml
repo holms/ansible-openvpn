@@ -11,6 +11,14 @@
 - name: Configure OpenVPN and client profiles
   ansible.builtin.include_tasks: configure.yml
 
+- name: Configure SELinux port labeling
+  ansible.builtin.include_tasks: selinux.yml
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['selinux'] is defined
+    - ansible_facts['selinux']['status'] | default('') == 'enabled'
+    - openvpn_port | int != 1194
+
 - name: Configure routing and firewall integration
   ansible.builtin.include_tasks: firewall.yml
 

@@ -24,6 +24,11 @@ disable-dco
 {% if openvpn_full_tunnel | bool %}
 push "redirect-gateway def1 bypass-dhcp"
 push "block-outside-dns"
+{% if openvpn_block_ipv6 | bool %}
+push "ifconfig-ipv6 fd15:53b6:dead::2/64 fd15:53b6:dead::1"
+push "redirect-gateway ipv6"
+block-ipv6
+{% endif %}
 {% endif %}
 {% for dns_server in openvpn_dns_servers %}
 push "dhcp-option DNS {{ dns_server }}"
@@ -36,7 +41,9 @@ client-to-client
 {% endif %}
 
 keepalive 10 60
+{% if openvpn_version is version('2.7', '<') %}
 persist-key
+{% endif %}
 persist-tun
 user nobody
 group {{ 'nogroup' if ansible_facts['os_family'] == 'Debian' else 'nobody' }}
