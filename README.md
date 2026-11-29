@@ -1,7 +1,8 @@
 # ansible-openvpn
 
 [![Molecule](https://github.com/holms/ansible-openvpn/actions/workflows/molecule.yml/badge.svg)](https://github.com/holms/ansible-openvpn/actions/workflows/molecule.yml)
-[![Galaxy](https://img.shields.io/badge/galaxy-holms.openvpn-blue?logo=ansible)](https://galaxy.ansible.com/holms/openvpn)
+[![Galaxy](https://img.shields.io/badge/dynamic/json?label=galaxy&url=https%3A%2F%2Fgalaxy.ansible.com%2Fapi%2Fv1%2Froles%2F43755%2F&query=summary_fields.versions%5B0%5D.name&logo=ansible)](https://galaxy.ansible.com/holms/openvpn)
+[![Galaxy downloads](https://img.shields.io/badge/dynamic/json?label=downloads&url=https%3A%2F%2Fgalaxy.ansible.com%2Fapi%2Fv1%2Froles%2F43755%2F&query=download_count&logo=ansible)](https://galaxy.ansible.com/holms/openvpn)
 
 OpenVPN server that works out of the box: install the role on a fresh Linux
 VM, cloud server, or Raspberry Pi OS host and get a running modern OpenVPN
