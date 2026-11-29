@@ -21,4 +21,5 @@
       - easy-rsa
       - nftables
       - openssl
+      - diffutils
     state: present

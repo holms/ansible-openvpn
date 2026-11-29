@@ -1,4 +1,13 @@
 ---
+- name: Create sysctl configuration directory
+  ansible.builtin.file:
+    path: /etc/sysctl.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: openvpn_enable_nat | bool
+
 - name: Enable IPv4 forwarding persistently
   ansible.builtin.copy:
     dest: /etc/sysctl.d/60-openvpn.conf
