@@ -1,0 +1,19 @@
+client
+dev tun
+proto {{ 'tcp-client' if openvpn_proto == 'tcp' else 'udp' }}
+remote {{ openvpn_server_address }} {{ openvpn_port }}
+resolv-retry infinite
+nobind
+persist-tun
+remote-cert-tls server
+tls-version-min {{ openvpn_tls_version_min }}
+data-ciphers {{ openvpn_cipher_list | join(':') }}
+ignore-unknown-option block-outside-dns
+auth-nocache
+verb 3
+{% if openvpn_proto == 'udp' %}
+explicit-exit-notify 1
+{% endif %}
+{% for option in openvpn_client_extra_options %}
+{{ option }}
+{% endfor %}

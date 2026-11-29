@@ -1,0 +1,23 @@
+---
+- name: Restart openvpn server
+  ansible.builtin.service:
+    name: "openvpn-server@{{ openvpn_service_instance }}"
+    state: restarted
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart openvpn nftables
+  ansible.builtin.service:
+    name: openvpn-nftables
+    state: restarted
+
+- name: Apply openvpn sysctl settings
+  ansible.builtin.command: /usr/sbin/sysctl -p /etc/sysctl.d/60-openvpn.conf
+  changed_when: true
+
+- name: Reload firewalld
+  ansible.builtin.service:
+    name: firewalld
+    state: reloaded

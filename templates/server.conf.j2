@@ -1,0 +1,44 @@
+# Managed by Ansible. Manual changes will be overwritten.
+port {{ openvpn_port }}
+proto {{ 'tcp-server' if openvpn_proto == 'tcp' else 'udp' }}
+dev tun
+topology subnet
+server {{ openvpn_subnet.split('/')[0] }} {{ openvpn_netmask_map[(openvpn_subnet.split('/') | last)] }}
+
+ca /etc/openvpn/server/ca.crt
+cert /etc/openvpn/server/server.crt
+key /etc/openvpn/server/server.key
+crl-verify /etc/openvpn/server/crl.pem
+tls-crypt-v2 /etc/openvpn/server/tls-crypt-v2-server.key
+dh none
+
+tls-server
+verify-client-cert require
+remote-cert-tls client
+tls-version-min {{ openvpn_tls_version_min }}
+data-ciphers {{ openvpn_cipher_list | join(':') }}
+
+{% if openvpn_full_tunnel | bool %}
+push "redirect-gateway def1 bypass-dhcp"
+push "block-outside-dns"
+{% endif %}
+{% for dns_server in openvpn_dns_servers %}
+push "dhcp-option DNS {{ dns_server }}"
+{% endfor %}
+{% for route in openvpn_push_routes %}
+push "route {{ route }}"
+{% endfor %}
+{% if openvpn_client_to_client | bool %}
+client-to-client
+{% endif %}
+
+keepalive 10 60
+persist-key
+persist-tun
+user nobody
+group {{ 'nogroup' if ansible_facts['os_family'] == 'Debian' else 'nobody' }}
+verb 3
+mute 20
+{% for option in openvpn_server_extra_options %}
+{{ option }}
+{% endfor %}

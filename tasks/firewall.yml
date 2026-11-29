@@ -1,0 +1,117 @@
+---
+- name: Enable IPv4 forwarding persistently
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/60-openvpn.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible. Manual changes will be overwritten.
+      net.ipv4.ip_forward=1
+  notify: Apply openvpn sysctl settings
+  when: openvpn_enable_nat | bool
+
+- name: Deploy OpenVPN nftables ruleset
+  ansible.builtin.template:
+    src: openvpn.nft.j2
+    dest: /etc/openvpn/openvpn.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Restart openvpn nftables
+  when: openvpn_enable_nat | bool
+
+- name: Deploy OpenVPN nftables systemd unit
+  ansible.builtin.template:
+    src: openvpn-nftables.service.j2
+    dest: /etc/systemd/system/openvpn-nftables.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart openvpn nftables
+  when: openvpn_enable_nat | bool
+
+- name: Enable OpenVPN nftables unit
+  ansible.builtin.systemd_service:
+    name: openvpn-nftables
+    enabled: true
+    state: started
+  when: openvpn_enable_nat | bool
+
+- name: Gather service facts for firewalld integration
+  ansible.builtin.service_facts:
+
+- name: Check runtime firewalld OpenVPN port
+  ansible.builtin.command: "firewall-cmd --query-port={{ openvpn_port }}/{{ openvpn_proto }}"
+  register: openvpn_fw_runtime_port
+  changed_when: false
+  failed_when: false
+  when:
+    - openvpn_manage_firewall | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'
+
+- name: Allow OpenVPN port in runtime firewalld
+  ansible.builtin.command: "firewall-cmd --add-port={{ openvpn_port }}/{{ openvpn_proto }}"
+  changed_when: true
+  when:
+    - openvpn_fw_runtime_port.rc is defined
+    - openvpn_fw_runtime_port.rc != 0
+  notify: Reload firewalld
+
+- name: Check permanent firewalld OpenVPN port
+  ansible.builtin.command: "firewall-cmd --permanent --query-port={{ openvpn_port }}/{{ openvpn_proto }}"
+  register: openvpn_fw_permanent_port
+  changed_when: false
+  failed_when: false
+  when:
+    - openvpn_manage_firewall | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'
+
+- name: Allow OpenVPN port in permanent firewalld
+  ansible.builtin.command: "firewall-cmd --permanent --add-port={{ openvpn_port }}/{{ openvpn_proto }}"
+  changed_when: true
+  when:
+    - openvpn_fw_permanent_port.rc is defined
+    - openvpn_fw_permanent_port.rc != 0
+  notify: Reload firewalld
+
+- name: Check permanent firewalld trusted tunnel interface
+  ansible.builtin.command: firewall-cmd --permanent --zone=trusted --query-interface=tun0
+  register: openvpn_fw_interface
+  changed_when: false
+  failed_when: false
+  when:
+    - openvpn_manage_firewall | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'
+
+- name: Trust tunnel interface in permanent firewalld
+  ansible.builtin.command: firewall-cmd --permanent --zone=trusted --add-interface=tun0
+  changed_when: true
+  when:
+    - openvpn_fw_interface.rc is defined
+    - openvpn_fw_interface.rc != 0
+  notify: Reload firewalld
+
+- name: Check permanent firewalld trusted masquerade
+  ansible.builtin.command: firewall-cmd --permanent --zone=trusted --query-masquerade
+  register: openvpn_fw_masquerade
+  changed_when: false
+  failed_when: false
+  when:
+    - openvpn_manage_firewall | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'
+
+- name: Enable permanent firewalld trusted masquerade
+  ansible.builtin.command: firewall-cmd --permanent --zone=trusted --add-masquerade
+  changed_when: true
+  when:
+    - openvpn_fw_masquerade.rc is defined
+    - openvpn_fw_masquerade.rc != 0
+  notify: Reload firewalld

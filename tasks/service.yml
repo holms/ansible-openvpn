@@ -1,0 +1,9 @@
+---
+- name: Flush firewall and systemd handlers before starting OpenVPN
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start OpenVPN server
+  ansible.builtin.systemd_service:
+    name: "openvpn-server@{{ openvpn_service_instance }}"
+    enabled: true
+    state: started

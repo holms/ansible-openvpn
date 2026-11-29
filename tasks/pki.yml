@@ -1,0 +1,166 @@
+---
+- name: Create OpenVPN directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/openvpn, mode: "0755" }
+    - { path: /etc/openvpn/server, mode: "0755" }
+    - { path: /etc/openvpn/easy-rsa, mode: "0700" }
+    - { path: /etc/openvpn/clients, mode: "0700" }
+    - { path: /etc/openvpn/server/tls-crypt-v2-clients, mode: "0700" }
+
+- name: Locate EasyRSA executable
+  ansible.builtin.shell: |
+    if [ -x /usr/share/easy-rsa/easyrsa ]; then
+      printf '%s\n' /usr/share/easy-rsa/easyrsa
+    elif [ -x /usr/share/easy-rsa/3/easyrsa ]; then
+      printf '%s\n' /usr/share/easy-rsa/3/easyrsa
+    elif command -v easyrsa >/dev/null 2>&1; then
+      command -v easyrsa
+    else
+      exit 1
+    fi
+  register: openvpn_easyrsa_binary_result
+  changed_when: false
+
+- name: Set EasyRSA facts
+  ansible.builtin.set_fact:
+    openvpn_easyrsa_binary: "{{ openvpn_easyrsa_binary_result.stdout }}"
+    openvpn_easyrsa_env:
+      EASYRSA_PKI: /etc/openvpn/easy-rsa/pki
+      EASYRSA_BATCH: "1"
+      EASYRSA_KEY_SIZE: "{{ openvpn_key_size }}"
+      EASYRSA_CERT_EXPIRE: "{{ openvpn_cert_days }}"
+      EASYRSA_CA_EXPIRE: "{{ openvpn_ca_days }}"
+      EASYRSA_CRL_DAYS: "{{ openvpn_crl_days }}"
+
+- name: Initialize EasyRSA PKI
+  ansible.builtin.command: "{{ openvpn_easyrsa_binary }} --batch init-pki"
+  args:
+    chdir: /etc/openvpn/easy-rsa
+    creates: /etc/openvpn/easy-rsa/pki/private
+  environment: "{{ openvpn_easyrsa_env }}"
+
+- name: Build certificate authority
+  ansible.builtin.command: "{{ openvpn_easyrsa_binary }} --batch build-ca nopass"
+  args:
+    chdir: /etc/openvpn/easy-rsa
+    creates: /etc/openvpn/easy-rsa/pki/ca.crt
+  environment: "{{ openvpn_easyrsa_env | combine({'EASYRSA_REQ_CN': openvpn_ca_name}) }}"
+
+- name: Build OpenVPN server certificate
+  ansible.builtin.command: "{{ openvpn_easyrsa_binary }} --batch build-server-full server nopass"
+  args:
+    chdir: /etc/openvpn/easy-rsa
+    creates: /etc/openvpn/easy-rsa/pki/issued/server.crt
+  environment: "{{ openvpn_easyrsa_env }}"
+
+- name: Build client certificates
+  ansible.builtin.command: "{{ openvpn_easyrsa_binary }} --batch build-client-full {{ item }} nopass"
+  args:
+    chdir: /etc/openvpn/easy-rsa
+    creates: "/etc/openvpn/easy-rsa/pki/issued/{{ item }}.crt"
+  environment: "{{ openvpn_easyrsa_env }}"
+  loop: "{{ openvpn_clients }}"
+
+- name: Generate tls-crypt-v2 server key
+  ansible.builtin.command: /usr/sbin/openvpn --genkey tls-crypt-v2-server /etc/openvpn/server/tls-crypt-v2-server.key
+  args:
+    creates: /etc/openvpn/server/tls-crypt-v2-server.key
+
+- name: Protect tls-crypt-v2 server key
+  ansible.builtin.file:
+    path: /etc/openvpn/server/tls-crypt-v2-server.key
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Generate per-client tls-crypt-v2 keys
+  ansible.builtin.command: >-
+    /usr/sbin/openvpn --tls-crypt-v2 /etc/openvpn/server/tls-crypt-v2-server.key
+    --genkey tls-crypt-v2-client /etc/openvpn/server/tls-crypt-v2-clients/{{ item }}.key
+  args:
+    creates: "/etc/openvpn/server/tls-crypt-v2-clients/{{ item }}.key"
+  loop: "{{ openvpn_clients }}"
+
+- name: Protect per-client tls-crypt-v2 keys
+  ansible.builtin.file:
+    path: "/etc/openvpn/server/tls-crypt-v2-clients/{{ item }}.key"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ openvpn_clients }}"
+
+- name: Check whether revoked clients are still valid
+  ansible.builtin.shell: "grep -E '^V.*/CN={{ item }}$' /etc/openvpn/easy-rsa/pki/index.txt"
+  register: openvpn_revocation_needed
+  changed_when: false
+  failed_when: false
+  loop: "{{ openvpn_revoked_clients }}"
+  loop_control:
+    index_var: revocation_index
+
+- name: Revoke client certificates
+  ansible.builtin.command: "{{ openvpn_easyrsa_binary }} --batch revoke {{ item }}"
+  args:
+    chdir: /etc/openvpn/easy-rsa
+  environment: "{{ openvpn_easyrsa_env }}"
+  loop: "{{ openvpn_revoked_clients }}"
+  register: openvpn_revocations
+  changed_when: true
+  loop_control:
+    index_var: revocation_index
+  when: openvpn_revocation_needed.results[revocation_index].rc == 0
+
+- name: Generate initial certificate revocation list
+  ansible.builtin.command: "{{ openvpn_easyrsa_binary }} --batch gen-crl"
+  args:
+    chdir: /etc/openvpn/easy-rsa
+    creates: /etc/openvpn/easy-rsa/pki/crl.pem
+  environment: "{{ openvpn_easyrsa_env }}"
+
+- name: Refresh certificate revocation list after revocations
+  ansible.builtin.command: "{{ openvpn_easyrsa_binary }} --batch gen-crl"
+  args:
+    chdir: /etc/openvpn/easy-rsa
+  environment: "{{ openvpn_easyrsa_env }}"
+  changed_when: true
+  when: openvpn_revocations is defined and (openvpn_revocations.results | selectattr('changed') | list | length > 0)
+  notify: Restart openvpn server
+
+- name: Copy CA certificate into server directory
+  ansible.builtin.command: >-
+    openssl x509 -in /etc/openvpn/easy-rsa/pki/ca.crt
+    -out /etc/openvpn/server/ca.crt
+  args:
+    creates: /etc/openvpn/server/ca.crt
+
+- name: Copy server certificate into server directory
+  ansible.builtin.command: >-
+    openssl x509 -in /etc/openvpn/easy-rsa/pki/issued/server.crt
+    -out /etc/openvpn/server/server.crt
+  args:
+    creates: /etc/openvpn/server/server.crt
+
+- name: Copy server private key into server directory
+  ansible.builtin.copy:
+    src: /etc/openvpn/easy-rsa/pki/private/server.key
+    dest: /etc/openvpn/server/server.key
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Copy certificate revocation list into server directory
+  ansible.builtin.copy:
+    src: /etc/openvpn/easy-rsa/pki/crl.pem
+    dest: /etc/openvpn/server/crl.pem
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart openvpn server

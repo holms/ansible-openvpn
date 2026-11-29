@@ -1,0 +1,27 @@
+# Managed by Ansible. Manual changes will be overwritten.
+table ip openvpn {
+    chain input {
+        type filter hook input priority filter; policy accept;
+{% if openvpn_proto == 'udp' %}
+        udp dport {{ openvpn_port }} accept comment "openvpn-server"
+{% else %}
+        tcp dport {{ openvpn_port }} accept comment "openvpn-server"
+{% endif %}
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        ct state established,related accept comment "openvpn-established"
+        ip saddr {{ openvpn_subnet }} accept comment "openvpn-forward-out"
+        ip daddr {{ openvpn_subnet }} ct state established,related accept comment "openvpn-forward-return"
+    }
+
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+{% if openvpn_egress_interface | length > 0 %}
+        ip saddr {{ openvpn_subnet }} oifname "{{ openvpn_egress_interface }}" masquerade comment "openvpn-masquerade"
+{% else %}
+        ip saddr {{ openvpn_subnet }} masquerade comment "openvpn-masquerade"
+{% endif %}
+    }
+}

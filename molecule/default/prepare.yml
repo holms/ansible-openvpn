@@ -1,0 +1,20 @@
+---
+- name: Prepare
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Create TUN device directory
+      ansible.builtin.file:
+        path: /dev/net
+        state: directory
+        mode: "0755"
+
+    - name: Create TUN device
+      ansible.builtin.command: mknod /dev/net/tun c 10 200
+      args:
+        creates: /dev/net/tun
+
+    - name: Set TUN device permissions
+      ansible.builtin.file:
+        path: /dev/net/tun
+        mode: "0666"

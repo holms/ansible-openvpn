@@ -1,0 +1,14 @@
+---
+openvpn_server_address: 127.0.0.1
+openvpn_key_size: 2048
+openvpn_clients:
+  - client
+  - alice
+openvpn_fetch_profiles: false
+
+container_privileged: true
+container_volumes:
+  - /sys/fs/cgroup:/sys/fs/cgroup:rw
+container_cgroupns: host
+container_systemd: "true"
+container_log_driver: json-file

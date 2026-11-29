@@ -1,0 +1,24 @@
+---
+- name: Update apt cache if needed
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install EPEL repository
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+  when:
+    - openvpn_install_epel | bool
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution'] != 'Fedora'
+
+- name: Install OpenVPN packages
+  ansible.builtin.package:
+    name:
+      - openvpn
+      - easy-rsa
+      - nftables
+      - openssl
+    state: present

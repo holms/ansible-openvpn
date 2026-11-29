@@ -1,0 +1,18 @@
+---
+- name: Validate role input
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Install OpenVPN dependencies
+  ansible.builtin.include_tasks: install.yml
+
+- name: Bootstrap OpenVPN PKI and certificates
+  ansible.builtin.include_tasks: pki.yml
+
+- name: Configure OpenVPN and client profiles
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Configure routing and firewall integration
+  ansible.builtin.include_tasks: firewall.yml
+
+- name: Start OpenVPN service
+  ansible.builtin.include_tasks: service.yml

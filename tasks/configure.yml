@@ -1,0 +1,78 @@
+---
+- name: Deploy OpenVPN server configuration
+  ansible.builtin.template:
+    src: server.conf.j2
+    dest: "/etc/openvpn/server/{{ openvpn_service_instance }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart openvpn server
+
+- name: Deploy common client profile configuration
+  ansible.builtin.template:
+    src: client-common.txt.j2
+    dest: /etc/openvpn/server/client-common.txt
+    owner: root
+    group: root
+    mode: "0644"
+  register: openvpn_client_common
+
+- name: Generate client profiles
+  ansible.builtin.shell: |
+    set -eu
+    umask 077
+    client='{{ item }}'
+    out="/etc/openvpn/clients/${client}.ovpn"
+    tmp="$(mktemp /etc/openvpn/clients/.${client}.XXXXXX)"
+    trap 'rm -f "$tmp"' EXIT
+    {
+      cat /etc/openvpn/server/client-common.txt
+      printf '<ca>\n'
+      cat /etc/openvpn/server/ca.crt
+      printf '</ca>\n'
+      printf '<cert>\n'
+      sed -ne '/BEGIN CERTIFICATE/,$p' "/etc/openvpn/easy-rsa/pki/issued/${client}.crt"
+      printf '</cert>\n'
+      printf '<key>\n'
+      cat "/etc/openvpn/easy-rsa/pki/private/${client}.key"
+      printf '</key>\n'
+      printf '<tls-crypt-v2>\n'
+      cat "/etc/openvpn/server/tls-crypt-v2-clients/${client}.key"
+      printf '</tls-crypt-v2>\n'
+    } > "$tmp"
+    if cmp -s "$tmp" "$out" 2>/dev/null; then
+      rm -f "$tmp"
+    else
+      mv "$tmp" "$out"
+      printf 'changed'
+    fi
+    trap - EXIT
+  register: openvpn_profile_result
+  changed_when: openvpn_profile_result.stdout == 'changed'
+  loop: "{{ openvpn_clients }}"
+
+- name: Create local profile directory
+  ansible.builtin.file:
+    path: "{{ openvpn_profile_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+  when: openvpn_fetch_profiles | bool
+
+- name: Fetch client profiles to controller
+  ansible.builtin.fetch:
+    src: "/etc/openvpn/clients/{{ item }}.ovpn"
+    dest: "{{ openvpn_profile_dir }}/{{ item }}.ovpn"
+    flat: true
+  when: openvpn_fetch_profiles | bool
+  loop: "{{ openvpn_clients }}"
+
+- name: Protect fetched client profiles
+  ansible.builtin.file:
+    path: "{{ openvpn_profile_dir }}/{{ item }}.ovpn"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  when: openvpn_fetch_profiles | bool
+  loop: "{{ openvpn_clients }}"
