@@ -29,3 +29,13 @@
     name: procps-ng
     state: present
   when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Detect OpenVPN version
+  ansible.builtin.command: /usr/sbin/openvpn --version
+  register: openvpn_version_result
+  changed_when: false
+
+- name: Set OpenVPN version fact
+  ansible.builtin.set_fact:
+    openvpn_version: >-
+      {{ openvpn_version_result.stdout_lines[0] | regex_replace('^OpenVPN ([0-9]+\.[0-9]+).*$', '\1') }}

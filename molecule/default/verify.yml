@@ -111,6 +111,12 @@
         umask 077
         sed 's/^dev tun$/dev tun1/' /etc/openvpn/clients/client.ovpn > /tmp/molecule-openvpn-client.ovpn
         printf '\nroute-nopull\n' >> /tmp/molecule-openvpn-client.ovpn
+        /usr/sbin/openvpn --version > /tmp/molecule-openvpn-version
+        if grep -Eq '^OpenVPN 2\.[6-9]' /tmp/molecule-openvpn-version; then
+          printf 'disable-dco\n' >> /tmp/molecule-openvpn-client.ovpn
+        elif grep -Eq '^OpenVPN [3-9]\.' /tmp/molecule-openvpn-version; then
+          printf 'disable-dco\n' >> /tmp/molecule-openvpn-client.ovpn
+        fi
       changed_when: true
 
     - name: Start test OpenVPN client

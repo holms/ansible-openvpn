@@ -39,6 +39,10 @@ openvpn_cipher_list:
   - AES-128-GCM
   - CHACHA20-POLY1305
 openvpn_tls_version_min: "1.2"
+# DCO is disabled by default for maximum out-of-the-box compatibility with
+# containers, older kernels and restricted CAP_NET_ADMIN environments. Set
+# this false on a VM/bare-metal host after verifying kernel DCO support.
+openvpn_disable_dco: true
 openvpn_server_extra_options: []
 openvpn_client_extra_options: []
 

@@ -87,6 +87,7 @@ currently out of scope.
 | `openvpn_profile_dir` | `{{ playbook_dir }}/openvpn-clients` | Controller-side profile directory. |
 | `openvpn_server_extra_options` | `[]` | Extra raw server configuration lines. |
 | `openvpn_client_extra_options` | `[]` | Extra raw client profile lines. |
+| `openvpn_disable_dco` | `true` | Disable kernel data-channel offload on OpenVPN 2.6+ for maximum compatibility. Set `false` after verifying kernel DCO support. |
 
 ## Client lifecycle
 

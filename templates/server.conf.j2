@@ -17,6 +17,9 @@ verify-client-cert require
 remote-cert-tls client
 tls-version-min {{ openvpn_tls_version_min }}
 data-ciphers {{ openvpn_cipher_list | join(':') }}
+{% if openvpn_disable_dco | bool and openvpn_version is version('2.6', '>=') %}
+disable-dco
+{% endif %}
 
 {% if openvpn_full_tunnel | bool %}
 push "redirect-gateway def1 bypass-dhcp"
